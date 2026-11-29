@@ -1,0 +1,96 @@
+{
+  "thresholds": {
+    "max_caps_ratio": 0.2,
+    "max_links": 3,
+    "max_html_to_text_ratio": 2.5,
+    "max_subject_length": 70,
+    "max_exclamations": 2
+  },
+  "url_shorteners": [
+    "bit.ly",
+    "tinyurl.com",
+    "t.co",
+    "goo.gl",
+    "ow.ly",
+    "is.gd",
+    "buff.ly",
+    "rb.gy",
+    "cutt.ly"
+  ],
+  "categories": {
+    "urgency": {
+      "weight": 8,
+      "phrases": [
+        "act now",
+        "urgent",
+        "limited time",
+        "expires today",
+        "last chance",
+        "immediate action",
+        "don't delete",
+        "time sensitive",
+        "final notice"
+      ]
+    },
+    "financial": {
+      "weight": 9,
+      "phrases": [
+        "100% free",
+        "make money fast",
+        "guaranteed roi",
+        "no risk",
+        "risk-free",
+        "cash bonus",
+        "double your income",
+        "wire transfer",
+        "crypto giveaway"
+      ]
+    },
+    "overpromising": {
+      "weight": 7,
+      "phrases": [
+        "10x your",
+        "guaranteed results",
+        "miracle",
+        "unbelievable",
+        "secret formula",
+        "never seen before",
+        "revolutionary breakthrough"
+      ]
+    },
+    "free_promos": {
+      "weight": 6,
+      "phrases": [
+        "free trial",
+        "free gift",
+        "free access",
+        "special promotion",
+        "exclusive deal",
+        "click below",
+        "click here",
+        "buy now"
+      ]
+    },
+    "shady_claims": {
+      "weight": 10,
+      "phrases": [
+        "not spam",
+        "this isn't spam",
+        "congratulations you won",
+        "claim your prize",
+        "dear friend",
+        "unsubscribe here immediately"
+      ]
+    },
+    "clickbait": {
+      "weight": 5,
+      "phrases": [
+        "re:",
+        "fwd:",
+        "open immediately",
+        "you won't believe",
+        "winner"
+      ]
+    }
+  }
+}
