@@ -13,7 +13,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from mailcheck.copy_linter import lint_copy
-from mailcheck.dns_auditor import audit_domain_dns
+from mailcheck.dns_auditor import InvalidDomainError, audit_domain_dns
 from mailcheck.models import AuditReport
 from mailcheck.resolver import AsyncDNSResolver, DNSResolverProtocol
 from mailcheck.scorer import build_audit_report
@@ -135,7 +135,11 @@ def audit(
         )
         return build_audit_report(dns=dns_res, copy_lint=copy_res)
 
-    report = asyncio.run(_run(AsyncDNSResolver()))
+    try:
+        report = asyncio.run(_run(AsyncDNSResolver()))
+    except InvalidDomainError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
     if json_output:
         typer.echo(report.model_dump_json(indent=2))
     else:
@@ -228,7 +232,13 @@ def bulk(
     dnsbl: bool = typer.Option(True, "--dnsbl/--no-dnsbl"),
 ) -> None:
     """Audit multiple domains concurrently from a CSV file."""
-    reports = run_bulk_audit(csv_file, AsyncDNSResolver(), output_path=output, concurrency=concurrency, check_dnsbl=dnsbl)
+    try:
+        reports = run_bulk_audit(
+            csv_file, AsyncDNSResolver(), output_path=output, concurrency=concurrency, check_dnsbl=dnsbl
+        )
+    except InvalidDomainError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
     table = Table(title=f"Bulk Audit Summary ({len(reports)} domains)", header_style="bold cyan")
     table.add_column("Domain", style="bold")
     table.add_column("Score")

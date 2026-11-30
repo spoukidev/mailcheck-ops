@@ -3,13 +3,21 @@ from __future__ import annotations
 import asyncio
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from mailcheck.copy_linter import lint_copy
-from mailcheck.dns_auditor import audit_domain_dns
+from mailcheck.dns_auditor import InvalidDomainError, audit_domain_dns, normalize_domain, validate_domain
 from mailcheck.models import AuditReport, BulkAuditReport, CopyLintResult
 from mailcheck.resolver import AsyncDNSResolver, DNSResolverProtocol
 from mailcheck.scorer import build_audit_report
+
+
+def _check_domain(value: str) -> str:
+    try:
+        validate_domain(normalize_domain(value))
+    except InvalidDomainError as exc:
+        raise ValueError(str(exc)) from exc
+    return value
 
 
 class AuditRequest(BaseModel):
@@ -19,10 +27,14 @@ class AuditRequest(BaseModel):
     body: str | None = Field(default=None, description="Optional outreach email body text/HTML")
     check_dnsbl: bool = Field(default=True, description="Run passive DNSBL blocklist queries")
 
+    _validate_domain = field_validator("domain")(_check_domain)
+
 
 class BulkAuditItem(BaseModel):
     domain: str
     selector: str | None = None
+
+    _validate_domain = field_validator("domain")(_check_domain)
 
 
 class BulkAuditRequest(BaseModel):

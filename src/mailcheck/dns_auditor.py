@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from urllib.parse import urlparse
 from mailcheck.models import (
     AdvancedRecordResult,
@@ -56,6 +57,34 @@ def normalize_domain(target: str) -> str:
         raw = parsed.netloc or parsed.path
     raw = raw.split("/")[0].split(":")[0].rstrip(".")
     return raw
+
+
+_LABEL_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$")
+
+
+class InvalidDomainError(ValueError):
+    """Raised when a target does not normalize to a syntactically valid DNS domain."""
+
+
+def validate_domain(domain: str) -> str:
+    """Return ``domain`` unchanged if it is a valid DNS name, else raise InvalidDomainError.
+
+    Rejects empty input, empty labels (``a..b``), labels over 63 octets, names over
+    253 octets and characters that cannot appear in a hostname, so malformed input
+    fails cleanly instead of surfacing dnspython exceptions mid-audit.
+    """
+    if not domain:
+        raise InvalidDomainError("Domain is empty after normalization.")
+    try:
+        ascii_name = domain.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise InvalidDomainError(f"Invalid domain {domain!r}: empty or over-long label.") from exc
+    if len(ascii_name) > 253:
+        raise InvalidDomainError(f"Invalid domain {domain!r}: longer than 253 characters.")
+    for label in ascii_name.split("."):
+        if not _LABEL_RE.match(label):
+            raise InvalidDomainError(f"Invalid domain {domain!r}: bad label {label!r}.")
+    return domain
 
 
 def _parse_tag_value_record(record: str) -> dict[str, str]:
@@ -235,7 +264,7 @@ async def audit_domain_dns(
     selector: str | None = None,
     check_dnsbl: bool = True,
 ) -> DNSAuditResult:
-    domain = normalize_domain(target)
+    domain = validate_domain(normalize_domain(target))
     mx, spf, dkim, dmarc, advanced, dnsbl = await asyncio.gather(
         audit_mx(domain, resolver),
         validate_spf(domain, resolver),
