@@ -59,3 +59,33 @@ async def test_spf_circular_include_and_plus_all_and_duplicate() -> None:
     assert any("Multiple SPF records" in err for err in res.errors)
     assert any("Circular SPF" in err for err in res.errors)
     assert any("+all" in err for err in res.errors)
+
+
+class _CountingResolver(MockDNSResolver):
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.txt_queries = 0
+
+    async def resolve_txt(self, name: str) -> list[str]:
+        self.txt_queries += 1
+        return await super().resolve_txt(name)
+
+
+async def test_spf_stops_resolving_includes_after_lookup_limit() -> None:
+    # Each level fans out to 5 fresh includes: without a cap this tree would trigger thousands of queries.
+    txt: dict[str, list[str]] = {}
+    for depth in range(6):
+        for node in range(5**depth):
+            name = "root.example" if depth == 0 else f"d{depth}-{node}.example"
+            children = " ".join(f"include:d{depth + 1}-{node * 5 + c}.example" for c in range(5))
+            txt[name] = [f"v=spf1 {children} ~all"]
+
+    resolver = _CountingResolver(txt=txt)
+    res = await validate_spf("root.example", resolver)
+
+    assert res.status == "fail"
+    assert res.lookup_count > 10
+    assert any("limit of 10" in err for err in res.errors)
+    assert any("Stopped following" in w for w in res.warnings)
+    assert resolver.txt_queries <= 11  # root record + at most 10 followed includes
+    assert len(res.include_chain) <= 10

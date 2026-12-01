@@ -6,6 +6,7 @@ from mailcheck.resolver import DNSResolverProtocol
 
 _LOOKUP_MECHANISMS = ("include", "a", "mx", "ptr", "exists")
 _NON_LOOKUP_MECHANISMS = ("ip4", "ip6", "all")
+_MAX_DNS_LOOKUPS = 10  # RFC 7208 section 4.6.4
 
 
 def _extract_spf_records(txt_records: list[str]) -> list[str]:
@@ -52,9 +53,10 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
     include_chain: list[str] = []
     all_qualifier: str | None = None
     visited: set[str] = {domain.lower()}
+    truncated = False
 
     async def walk(current_domain: str, record: str, is_root: bool) -> None:
-        nonlocal lookup_count, all_qualifier
+        nonlocal lookup_count, all_qualifier, truncated
         tokens = record.split()[1:]  # skip v=spf1
 
         for token in tokens:
@@ -93,6 +95,11 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
                 if target in visited:
                     errors.append(f"Circular SPF {mech} loop detected referencing '{target}'.")
                     continue
+                if lookup_count > _MAX_DNS_LOOKUPS:
+                    # A real SPF evaluator stops with PermError here (RFC 7208 4.6.4). Stop resolving
+                    # so a hostile record tree cannot make us issue unbounded DNS queries.
+                    truncated = True
+                    continue
 
                 visited.add(target)
                 include_chain.append(target)
@@ -109,8 +116,13 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
 
     await walk(domain, root_record, True)
 
-    if lookup_count > 10:
+    if lookup_count > _MAX_DNS_LOOKUPS:
         errors.append(f"SPF requires {lookup_count} DNS lookups, exceeding the RFC 7208 limit of 10 (PermError).")
+        if truncated:
+            warnings.append(
+                "Stopped following include/redirect targets after the 10-lookup limit; "
+                "the real lookup count may be higher."
+            )
     elif lookup_count >= 8:
         warnings.append(f"SPF uses {lookup_count}/10 DNS lookups — close to PermError limit.")
 
@@ -122,7 +134,7 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
         status=status,
         record=root_record,
         lookup_count=lookup_count,
-        max_lookups=10,
+        max_lookups=_MAX_DNS_LOOKUPS,
         all_qualifier=all_qualifier,
         include_chain=include_chain,
         warnings=warnings,
