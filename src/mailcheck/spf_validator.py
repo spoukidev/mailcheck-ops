@@ -7,6 +7,7 @@ from mailcheck.resolver import DNSResolverProtocol
 _LOOKUP_MECHANISMS = ("include", "a", "mx", "ptr", "exists")
 _NON_LOOKUP_MECHANISMS = ("ip4", "ip6", "all")
 _MAX_DNS_LOOKUPS = 10  # RFC 7208 section 4.6.4
+_MAX_VOID_LOOKUPS = 2  # RFC 7208 section 4.6.4
 
 
 def _extract_spf_records(txt_records: list[str]) -> list[str]:
@@ -54,9 +55,10 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
     all_qualifier: str | None = None
     visited: set[str] = {domain.lower()}
     truncated = False
+    void_lookups = 0
 
     async def walk(current_domain: str, record: str, is_root: bool) -> None:
-        nonlocal lookup_count, all_qualifier, truncated
+        nonlocal lookup_count, all_qualifier, truncated, void_lookups
         tokens = record.split()[1:]  # skip v=spf1
 
         for token in tokens:
@@ -104,6 +106,8 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
                 visited.add(target)
                 include_chain.append(target)
                 nested_txt = await resolver.resolve_txt(target)
+                if not nested_txt:
+                    void_lookups += 1
                 nested_spf = _extract_spf_records(nested_txt)
                 if not nested_spf:
                     # RFC 7208 5.2 / 6.1: an include or redirect target without an SPF record is a PermError.
@@ -126,6 +130,12 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
             )
     elif lookup_count >= 8:
         warnings.append(f"SPF uses {lookup_count}/10 DNS lookups — close to PermError limit.")
+
+    if void_lookups > _MAX_VOID_LOOKUPS:
+        errors.append(
+            f"SPF include/redirect targets produced {void_lookups} void DNS lookups, "
+            f"exceeding the RFC 7208 limit of {_MAX_VOID_LOOKUPS} (PermError)."
+        )
 
     if all_qualifier is None:
         warnings.append("SPF record has no explicit 'all' mechanism; consider ending with '~all' or '-all'.")

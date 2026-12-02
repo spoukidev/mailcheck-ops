@@ -102,3 +102,18 @@ async def test_spf_include_target_without_record_is_permerror() -> None:
     assert res.status == "fail"
     assert any("include target 'gone.example'" in err for err in res.errors)
     assert any("redirect target 'alsogone.example'" in err for err in res.errors)
+
+
+async def test_spf_more_than_two_void_lookups_is_reported() -> None:
+    resolver = MockDNSResolver(
+        txt={"void.example": ["v=spf1 include:v1.example include:v2.example include:v3.example ~all"]}
+    )
+    res = await validate_spf("void.example", resolver)
+    assert res.status == "fail"
+    assert any("3 void DNS lookups" in err for err in res.errors)
+
+
+async def test_spf_two_void_lookups_not_flagged_as_void_limit() -> None:
+    resolver = MockDNSResolver(txt={"void2.example": ["v=spf1 include:v1.example include:v2.example ~all"]})
+    res = await validate_spf("void2.example", resolver)
+    assert not any("void DNS lookups" in err for err in res.errors)
