@@ -106,7 +106,8 @@ async def validate_spf(domain: str, resolver: DNSResolverProtocol) -> SPFResult:
                 nested_txt = await resolver.resolve_txt(target)
                 nested_spf = _extract_spf_records(nested_txt)
                 if not nested_spf:
-                    warnings.append(f"Referenced SPF target '{target}' returned no v=spf1 record.")
+                    # RFC 7208 5.2 / 6.1: an include or redirect target without an SPF record is a PermError.
+                    errors.append(f"SPF {mech} target '{target}' has no v=spf1 record (PermError).")
                     continue
                 await walk(target, nested_spf[0], False)
                 continue

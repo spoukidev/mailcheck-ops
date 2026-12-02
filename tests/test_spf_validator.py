@@ -89,3 +89,16 @@ async def test_spf_stops_resolving_includes_after_lookup_limit() -> None:
     assert any("Stopped following" in w for w in res.warnings)
     assert resolver.txt_queries <= 11  # root record + at most 10 followed includes
     assert len(res.include_chain) <= 10
+
+
+async def test_spf_include_target_without_record_is_permerror() -> None:
+    resolver = MockDNSResolver(
+        txt={
+            "dangling.example": ["v=spf1 include:gone.example redirect=alsogone.example"],
+            "gone.example": ["google-site-verification=abc"],
+        }
+    )
+    res = await validate_spf("dangling.example", resolver)
+    assert res.status == "fail"
+    assert any("include target 'gone.example'" in err for err in res.errors)
+    assert any("redirect target 'alsogone.example'" in err for err in res.errors)
